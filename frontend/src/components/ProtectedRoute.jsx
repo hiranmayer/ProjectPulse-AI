@@ -7,7 +7,7 @@ export default function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white">
+      <div className="min-h-screen flex items-center justify-center bg-[var(--theme-page)] text-[var(--theme-text-primary)]">
         Loading ProjectPulse AI...
       </div>
     );

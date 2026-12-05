@@ -1,11 +1,24 @@
 import os
+import sqlite3
 from decimal import Decimal
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Integer,
+    MetaData,
+    Numeric,
+    String,
+    Table,
+    Text,
+    create_engine,
+)
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -13,7 +26,10 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-project-secret")
 
 from app.api.deps import get_current_user, get_db
-from app.api.routes.projects import router as projects_router
+from app.api.routes.projects import (
+    is_missing_project_owner_column,
+    router as projects_router,
+)
 from app.database.connection import Base
 from app.models.project import Project
 from app.models.task import Task
@@ -96,6 +112,67 @@ def test_list_projects_returns_only_owned_projects_and_hides_legacy_rows(project
 
     assert response.status_code == 200
     assert [project["name"] for project in response.json()] == ["Mine"]
+
+
+def test_project_routes_report_pending_owner_migration():
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    User.__table__.create(bind=test_engine)
+    legacy_metadata = MetaData()
+    Table(
+        "projects",
+        legacy_metadata,
+        Column("id", Integer, primary_key=True),
+        Column("name", String(150), nullable=False),
+        Column("description", Text),
+        Column("status", String(30)),
+        Column("planned_budget", Numeric(12, 2), nullable=False),
+        Column("actual_cost", Numeric(12, 2)),
+        Column("start_date", Date),
+        Column("deadline", Date),
+        Column("created_at", DateTime(timezone=True)),
+    )
+    legacy_metadata.create_all(bind=test_engine)
+
+    db = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)()
+    owner = User(name="Owner", email="legacy@example.com", hashed_password="hashed")
+    db.add(owner)
+    db.commit()
+    db.refresh(owner)
+
+    app = FastAPI()
+    app.include_router(projects_router)
+
+    def override_get_db():
+        yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: owner
+
+    try:
+        with TestClient(app) as client:
+            list_response = client.get("/projects/")
+            create_response = client.post("/projects/", json=project_payload())
+    finally:
+        db.close()
+        test_engine.dispose()
+
+    assert list_response.status_code == 503
+    assert create_response.status_code == 503
+    assert "schema is not ready" in list_response.json()["detail"]
+
+
+def test_owner_migration_guard_does_not_match_unrelated_missing_columns():
+    error = OperationalError(
+        "SELECT projects.name FROM projects",
+        {},
+        sqlite3.OperationalError("no such column: projects.name"),
+    )
+
+    assert not is_missing_project_owner_column(error)
 
 
 def test_retrieve_project(project_api):

@@ -1,8 +1,9 @@
 import sqlite3
+from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import ValidationError
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
@@ -20,9 +21,6 @@ from app.schemas.project import (
     ProjectUpdate,
 )
 
-router = APIRouter(prefix="/projects", tags=["Projects"])
-
-
 def is_foreign_key_violation(error: IntegrityError) -> bool:
     original_error = error.orig
     sqlstate = getattr(original_error, "sqlstate", None) or getattr(
@@ -33,6 +31,50 @@ def is_foreign_key_violation(error: IntegrityError) -> bool:
         sqlstate == "23503"
         or sqlite_error_code == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY
     )
+
+
+def is_missing_project_owner_column(error: DBAPIError) -> bool:
+    original_error = error.orig
+    sqlstate = getattr(original_error, "sqlstate", None) or getattr(
+        original_error, "pgcode", None
+    )
+    statement = (error.statement or "").lower()
+
+    if sqlstate == "42703":
+        column_name = getattr(getattr(original_error, "diag", None), "column_name", None)
+        return column_name == "owner_id" or (
+            column_name is None and "owner_id" in statement and "projects" in statement
+        )
+
+    if isinstance(original_error, sqlite3.OperationalError):
+        message = " ".join(str(original_error).lower().split())
+        return (
+            "no such column: projects.owner_id" in message
+            or "no such column: owner_id" in message
+            or "table projects has no column named owner_id" in message
+        )
+
+    return False
+
+
+def project_ownership_schema_guard(db: Session = Depends(get_db)) -> Iterator[None]:
+    try:
+        yield
+    except DBAPIError as exc:
+        db.rollback()
+        if is_missing_project_owner_column(exc):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Project ownership schema is not ready; contact an administrator.",
+            ) from exc
+        raise
+
+
+router = APIRouter(
+    prefix="/projects",
+    tags=["Projects"],
+    dependencies=[Depends(project_ownership_schema_guard)],
+)
 
 
 @router.post("/", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)

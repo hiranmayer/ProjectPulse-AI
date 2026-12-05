@@ -1,7 +1,9 @@
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { getApiErrorMessage } from "../utils/apiErrors";
+import ThemeToggle from "../components/ThemeToggle";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -10,10 +12,13 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
 
   const { login } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
+  const successMessage = location.state?.message;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setError("");
     setSubmitting(true);
 
@@ -21,17 +26,18 @@ export default function Login() {
       await login(email, password);
       navigate("/dashboard");
     } catch (err) {
-      setError(err.response?.data?.detail || "Login failed. Try again.");
+      setError(getApiErrorMessage(err, "Login failed. Try again."));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 px-4 text-white">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-xl">
+    <div className="min-h-screen flex items-center justify-center bg-[var(--theme-page)] px-4 text-[var(--theme-text-primary)]">
+      <ThemeToggle className="auth-theme-toggle" />
+      <div className="w-full max-w-md rounded-2xl border border-[var(--theme-border)] bg-[var(--theme-surface-raised)] p-8 shadow-xl">
         <h1 className="text-3xl font-bold tracking-tight">
-          ProjectPulse <span className="text-blue-400">AI</span>
+          ProjectPulse <span className="text-sage-700">AI</span>
         </h1>
 
         <p className="mt-2 text-slate-400">
@@ -39,42 +45,50 @@ export default function Login() {
         </p>
 
         <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+          {successMessage && (
+            <p className="rounded-lg border border-sage-200 bg-sage-50 px-3 py-2 text-sm text-sage-700" role="status">
+              {successMessage}
+            </p>
+          )}
+
           <div>
-            <label className="mb-2 block text-sm text-slate-300">
+            <label className="mb-2 block text-sm text-[var(--theme-text-secondary)]" htmlFor="login-email">
               Email address
             </label>
             <input
+              autoComplete="email"
+              id="login-email"
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
+              className="w-full rounded-lg border border-[var(--theme-border)] bg-[var(--theme-input)] px-4 py-3 outline-none focus:border-sage-500"
             />
           </div>
 
           <div>
-            <label className="mb-2 block text-sm text-slate-300">
+            <label className="mb-2 block text-sm text-[var(--theme-text-secondary)]" htmlFor="login-password">
               Password
             </label>
             <input
+              autoComplete="current-password"
+              id="login-password"
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
-              className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
+              className="w-full rounded-lg border border-[var(--theme-border)] bg-[var(--theme-input)] px-4 py-3 outline-none focus:border-sage-500"
             />
           </div>
 
-          {error && (
-            <p className="text-sm text-red-400">{error}</p>
-          )}
+          {error && <p className="text-sm text-danger-600" role="alert">{error}</p>}
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-blue-600 py-3 font-semibold transition hover:bg-blue-500 disabled:opacity-60"
+            className="w-full rounded-lg bg-sage-800 py-3 font-semibold text-[var(--theme-on-accent)] transition hover:bg-[var(--theme-accent-button-hover)] disabled:opacity-60"
           >
             {submitting ? "Signing in..." : "Sign in"}
           </button>
@@ -82,7 +96,7 @@ export default function Login() {
 
         <p className="mt-6 text-center text-sm text-slate-400">
           Don't have an account?{" "}
-          <Link to="/register" className="text-blue-400 hover:underline">
+          <Link to="/register" className="text-sage-700 hover:underline">
             Create account
           </Link>
         </p>

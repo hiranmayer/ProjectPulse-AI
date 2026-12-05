@@ -6,6 +6,12 @@ from app.database.connection import Base, engine
 from app import models
 from app.api.routes.auth import router as auth_router
 from app.api.routes.projects import router as projects_router
+from app.api.routes.tasks import router as tasks_router
+from app.api.routes.team_members import router as team_members_router
+from app.api.routes.expenses import router as expenses_router
+from app.api.routes.risks import router as risks_router
+from app.api.routes.evm import router as evm_router
+from app.api.routes.analytics import router as analytics_router
 
 Base.metadata.create_all(bind=engine)
 
@@ -24,6 +30,12 @@ app.add_middleware(
 )
 app.include_router(auth_router)
 app.include_router(projects_router)
+app.include_router(tasks_router)
+app.include_router(team_members_router)
+app.include_router(expenses_router)
+app.include_router(risks_router)
+app.include_router(evm_router)
+app.include_router(analytics_router)
 
 @app.get("/")
 def home():
