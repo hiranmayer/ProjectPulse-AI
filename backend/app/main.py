@@ -5,6 +5,7 @@ from sqlalchemy import text
 from app.database.connection import Base, engine
 from app import models
 from app.api.routes.auth import router as auth_router
+from app.api.routes.projects import router as projects_router
 
 Base.metadata.create_all(bind=engine)
 
@@ -22,6 +23,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth_router)
+app.include_router(projects_router)
 
 @app.get("/")
 def home():
